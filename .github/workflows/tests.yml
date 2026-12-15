@@ -39,3 +39,17 @@ jobs:
       # through the same resolution a contributor's checkout does.
       - name: Run the suites
         run: ./run_tests.sh
+
+  fixed:
+    # fixed/: pmove in fixed16 C++, over hop's header-only fixed16 and lite.
+    name: fixed16 C++
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: alanfischer/hop
+          path: hop
+      - name: Run the tests
+        run: HOP=hop ./fixed/run_tests.sh
