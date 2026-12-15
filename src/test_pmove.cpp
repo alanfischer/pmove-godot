@@ -1,5 +1,5 @@
 // pmove.h and pmove_lite.h on a little level: a floor, a step a player can climb, a wall it
-// can't, a crate (a lite body) in its way, and water. Run by fixed/run_tests.sh, and by CI.
+// can't, a crate (a lite body) in its way, and water. Run by src/run_tests.sh, and by CI.
 #include <stdio.h>
 
 #include "pmove_lite.h"

@@ -204,7 +204,7 @@ Global class names resolve from a cache the editor writes during an import pass,
 (`preload("res://addons/pmove/movement.gd")`) and never by those names, and the suites run from a
 clean checkout with no editor step.
 
-## In fixed16 C++: `fixed/`
+## In fixed16 C++: `src/`
 
 The same walk for machines without floats: the GBA, where Wanderyn and Wizard Wars run it.
 Header-only C++17 over [hop](https://github.com/alanfischer/hop)'s `fixed16`, in integers
@@ -212,9 +212,9 @@ throughout, so every machine takes the same steps bit for bit.
 
 | file | |
 |---|---|
-| `fixed/pmove.h` | `pmove::tick`: `PM_PlayerMove` walking, in the air and swimming, in map units, with `movement.gd`'s step down and `ladder_water.gd`'s swim and climb-out. A `pmove::config` defaults to Half-Life's cvars, as `PmoveConfig` does. It traces through any world with `trace` (the player's box), `probe` (a point) and `liquid_at`. |
-| `fixed/pmove_lite.h` | `pmove_lite::world`, that world over a `hop::lite` world: the level is the lite world's traceable, the player a static body in it that pmove moves, so creatures and crates block the player and the player blocks them. Converts map units to the lite world's metres. |
-| `fixed/test_pmove.cpp` | A floor, a step, a wall, a crate and water. `./fixed/run_tests.sh` (with `HOP=/path/to/hop`, or it clones hop), and CI. |
+| `src/pmove.h` | `pmove::tick`: `PM_PlayerMove` walking, in the air and swimming, in map units, with `movement.gd`'s step down and `ladder_water.gd`'s swim and climb-out. A `pmove::config` defaults to Half-Life's cvars, as `PmoveConfig` does. It traces through any world with `trace` (the player's box), `probe` (a point) and `liquid_at`. |
+| `src/pmove_lite.h` | `pmove_lite::world`, that world over a `hop::lite` world: the level is the lite world's traceable, the player a static body in it that pmove moves, so creatures and crates block the player and the player blocks them. Converts map units to the lite world's metres. |
+| `src/test_pmove.cpp` | A floor, a step, a wall, a crate and water. `./src/run_tests.sh` (with `HOP=/path/to/hop`, or it clones hop), and CI. |
 
 It leaves out ducking, ladders, movers and base velocity. A traceable reports what a move meets
 in the level: hop-godot's BSP hull trace in fixed16, for one. Wanderyn's `gba/src/lite_world.h`
