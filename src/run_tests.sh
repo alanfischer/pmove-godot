@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds and runs fixed/test_pmove.cpp. Needs hop (github.com/alanfischer/hop, header-only):
-# HOP=/path/to/hop ./fixed/run_tests.sh, or with no HOP a shallow clone into fixed/.hop.
+# Builds and runs src/test_pmove.cpp. Needs hop (github.com/alanfischer/hop, header-only):
+# HOP=/path/to/hop ./src/run_tests.sh, or with no HOP a shallow clone into src/.hop.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 hop="${HOP:-$here/.hop}"
