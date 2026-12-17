@@ -9,5 +9,5 @@ if [ ! -f "$hop/include/hop/lite.h" ]; then
 fi
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
-"${CXX:-g++}" -O2 -std=c++17 -Wall -Wextra -Werror -I"$hop/include" "$here/test_pmove.cpp" -o "$out/test_pmove"
+"${CXX:-g++}" -O2 -std=c++17 -Wall -Wextra -Werror -isystem "$hop/include" "$here/test_pmove.cpp" -o "$out/test_pmove"
 "$out/test_pmove"
