@@ -39,10 +39,10 @@ struct level : hop::lite::traceable<F> {
 		r.maxs = V(F::from_int(100), F::from_int(100), F::from_int(100));
 	}
 	void trace_segment(hop::lite::trace_hit<F> & r, const hop::segment<F> & s) override {
-		trace_solid(r, hop::lite::collider<F> {}, s);
+		trace_solid(r, hop::rounded_box<F> {}, s);
 	}
 	void trace_solid(hop::lite::trace_hit<F> & r,
-	                 const hop::lite::collider<F> & c,
+	                 const hop::rounded_box<F> & c,
 	                 const hop::segment<F> & s) override {
 		r = hop::lite::trace_hit<F> {};
 		const V e(c.half.x + c.radius, c.half.y + c.radius, c.half.z + c.radius);
@@ -127,7 +127,7 @@ struct over_lite {
 	lite_t sim;
 	uint8_t crate = lite_t::none;
 	void add_crate(F half, const V & at) {
-		crate = sim.add_body(hop::lite::collider<F>::box(V(half, half, half)), at, F::from_int(20));
+		crate = sim.add_body(hop::rounded_box<F>::box(V(half, half, half)), at, F::from_int(20));
 	}
 	V crate_at() { return sim.get_position(crate); }
 };

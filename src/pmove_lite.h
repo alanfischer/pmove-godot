@@ -112,11 +112,11 @@ template <typename World, typename Level, int32_t UnitsPerMetre = 40> struct wor
 	}
 
 	// Hull 1's box, 32 x 32 x 72 units, in metres.
-	static hop::lite::collider<F> collider() { return hop::lite::collider<F>::box(hull_half<UnitsPerMetre>()); }
+	static hop::rounded_box<F> shape() { return hop::rounded_box<F>::box(hull_half<UnitsPerMetre>()); }
 
 	// The player's body, where p is: static, as pmove moves it. Sets self.
 	uint8_t add(const pmove::player & p) {
-		self = lite->add_body(collider(), to_metres<UnitsPerMetre>(p.origin), F {}, hop::lite::body_static);
+		self = lite->add_body(shape(), to_metres<UnitsPerMetre>(p.origin), F {}, hop::lite::body_static);
 		return self;
 	}
 
@@ -129,7 +129,7 @@ template <typename World, typename Level, int32_t UnitsPerMetre = 40> struct wor
 	pmove::trace_result trace(const F a[3], const F b[3]) {
 		const F d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
 		hop::lite::trace_hit<F> hit;
-		return finish(lite->trace_solid(hit, collider(), segment(a, d), self), hit, a, b, d);
+		return finish(lite->trace_solid(hit, shape(), segment(a, d), self), hit, a, b, d);
 	}
 	pmove::trace_result probe(const F a[3], const F b[3]) {
 		const F d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
