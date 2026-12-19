@@ -1,7 +1,9 @@
-// pmove.h and pmove_lite.h on a little level: a floor, a step a player can climb, a wall it
-// can't, a crate (a lite body) in its way, and water. Run by src/run_tests.sh, and by CI.
+// pmove.h on a little level, over pmove_lite.h's world and pmove_hop.h's alike: a floor, a step a
+// player can climb, a wall it can't, a crate (a body) in its way, and water. Run by
+// src/run_tests.sh, and by CI.
 #include <stdio.h>
 
+#include "pmove_hop.h"
 #include "pmove_lite.h"
 
 namespace {
@@ -37,10 +39,10 @@ struct level : hop::lite::traceable<F> {
 		r.maxs = V(F::from_int(100), F::from_int(100), F::from_int(100));
 	}
 	void trace_segment(hop::lite::trace_hit<F> & r, const hop::segment<F> & s) override {
-		trace_solid(r, hop::lite::collider<F> {}, s);
+		trace_solid(r, hop::rounded_box<F> {}, s);
 	}
 	void trace_solid(hop::lite::trace_hit<F> & r,
-	                 const hop::lite::collider<F> & c,
+	                 const hop::rounded_box<F> & c,
 	                 const hop::segment<F> & s) override {
 		r = hop::lite::trace_hit<F> {};
 		const V e(c.half.x + c.radius, c.half.y + c.radius, c.half.z + c.radius);
@@ -112,26 +114,51 @@ struct level : hop::lite::traceable<F> {
 	}
 };
 
-using world_t = pmove_lite::world<lite_t, level, upm>;
-
 int failures = 0;
 void check(bool ok, const char * what) {
 	printf("%s %s\n", ok ? "ok  " : "FAIL", what);
 	failures += !ok;
 }
 
-struct scene {
+// What differs between the two worlds: the simulator, and how a crate goes in it.
+struct over_lite {
+	static constexpr const char * name = "lite";
+	using world = pmove_lite::world<lite_t, level, upm>;
+	lite_t sim;
+	uint8_t crate = lite_t::none;
+	void add_crate(F half, const V & at) {
+		crate = sim.add_body(hop::rounded_box<F>::box(V(half, half, half)), at, F::from_int(20));
+	}
+	V crate_at() { return sim.get_position(crate); }
+};
+struct over_hop {
+	static constexpr const char * name = "hop";
+	using world = pmove_hop::world<level, upm>;
+	hop::simulator<F> sim;
+	std::shared_ptr<hop::solid<F>> crate;
+	over_hop() { sim.set_gravity(V(F {}, F {}, -F::from_int(10))); }
+	void add_crate(F half, const V & at) {
+		hop::aa_box<F> b;
+		b.mins = V(-half, -half, -half);
+		b.maxs = V(half, half, half);
+		crate = std::make_shared<hop::solid<F>>();
+		crate->add_shape(std::make_shared<hop::shape<F>>(b));
+		crate->set_mass(F::from_int(20));
+		crate->set_position(at);
+		sim.add_solid(crate);
+	}
+	V crate_at() { return crate->get_position(); }
+};
+
+template <typename Over> struct scene : Over {
 	level lvl;
-	lite_t lite;
-	world_t w;
+	typename Over::world w;
 	pmove::player p;
 	pmove::config k;
 
 	scene() {
 		lvl.add(-2000, -2000, -100, 2000, 2000, 0); // the floor, its top at 0
-		lite.set_traceable(&lvl);
-		w.lite = &lite;
-		w.level = &lvl;
+		w.attach(&this->sim, &lvl);
 	}
 	void start(double x, double y, double z) {
 		p.origin[0] = u(x), p.origin[1] = u(y), p.origin[2] = u(z);
@@ -143,16 +170,29 @@ struct scene {
 		for (int t = 0; t < ticks; ++t) {
 			pmove::tick(p, c, w, k);
 			w.place(p);
-			lite.update(k.dt);
+			this->sim.update(k.dt);
 		}
 	}
 };
 
-} // namespace
+// Where the player ends up after a walk up the step and back, as raws: equal over both worlds.
+template <typename Over> uint64_t walk_hash() {
+	scene<Over> s;
+	s.lvl.add(64, -500, 0, 2000, 500, 18);
+	s.start(0, 0, 36);
+	uint64_t h = 1469598103934665603ull;
+	for (int t = 0; t < 120; ++t) {
+		s.run(1, t < 60 ? 1 : -0.7, t < 90 ? 0.3 : 0, t == 70);
+		for (int i = 0; i < 3; ++i)
+			h = (h ^ static_cast<uint32_t>(s.p.origin[i].raw)) * 1099511628211ull;
+	}
+	return h;
+}
 
-int main() {
+template <typename Over> void run_all() {
+	printf("over %s:\n", Over::name);
 	{
-		scene s;
+		scene<Over> s;
 		s.start(0, 0, 100);
 		s.run(40, 0, 0);
 		check(s.p.on_ground, "falls onto the floor and stands");
@@ -161,14 +201,14 @@ int main() {
 		check(units(s.p.velocity[0]) > 159 && units(s.p.velocity[0]) < 161, "walks at walk_speed");
 	}
 	{
-		scene s;
+		scene<Over> s;
 		s.lvl.add(64, -500, 0, 2000, 500, 18); // a step
 		s.start(0, 0, 36);
 		s.run(30, 1, 0);
 		check(units(s.p.origin[0]) > 120 && units(s.p.origin[2]) > 53.9, "climbs an 18-unit step");
 	}
 	{
-		scene s;
+		scene<Over> s;
 		s.lvl.add(64, -500, 0, 2000, 500, 30); // too tall to step
 		s.start(0, 0, 36);
 		s.run(30, 1, 0);
@@ -176,17 +216,16 @@ int main() {
 		check(s.p.on_ground, "and stays on the floor");
 	}
 	{
-		scene s;
+		scene<Over> s;
 		s.start(0, 0, 36);
-		const uint8_t crate = s.lite.add_body(
-		    hop::lite::collider<F>::box(V(m(16), m(16), m(16))), V(m(96), F {}, m(16)), F::from_int(20));
+		s.add_crate(m(16), V(m(96), F {}, m(16)));
 		s.run(30, 1, 0);
-		const V at = s.lite.get_position(crate);
+		const V at = s.crate_at();
 		check(s.w.body_hits > 0, "the crate stops the player's traces");
 		check(units(s.p.origin[0]) < units(pmove_lite::to_units<upm>(at.x)) - 31.9, "and the player stays clear of it");
 	}
 	{
-		scene s;
+		scene<Over> s;
 		s.lvl.water = u(100); // waist deep and over the head
 		s.start(0, 0, 36);
 		s.run(2, 0, 0);
@@ -195,6 +234,14 @@ int main() {
 		s.run(20, 0, 0, true);
 		check(units(s.p.origin[2]) > z + 20, "and swims up with jump held");
 	}
+}
+
+} // namespace
+
+int main() {
+	run_all<over_lite>();
+	run_all<over_hop>();
+	check(walk_hash<over_lite>() == walk_hash<over_hop>(), "the same walk over the level alone, either way");
 	printf("%s\n", failures ? "FAILED" : "all passed");
 	return failures != 0;
 }
