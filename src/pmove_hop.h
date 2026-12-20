@@ -6,8 +6,8 @@
 //   pmove::tick(player, command, w, config); w.place(player);     // each tick
 //
 // The level is the same object either way: a hop::lite::traceable, which is hop's own
-// simple_traceable, so attach() gives it to the simulator as is, the shape of a static solid. So a trace that meets only the level
-// gives what lite gives. What full hop adds is its bodies: anything else in the simulator, turning
+// simple_traceable, so attach() gives it to the simulator through hop::make_traceable, the
+// shape of a static solid. So a trace that meets only the level gives what lite gives. What full hop adds is its bodies: anything else in the simulator, turning
 // and stacking, which the player meets as it meets lite's bodies, backed off by DIST_EPSILON.
 //
 // The player is a static solid, the box of hull 1: hop never moves it, pmove does, and place()
@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include <hop/hop.h>
+#include <hop/traceables/simple_traceable_adapter.h>
 
 #include "pmove_lite.h"
 
@@ -44,7 +45,7 @@ template <typename Level, int32_t UnitsPerMetre = 40> struct world : pmove_lite:
 		sim = s;
 		level = l;
 		level_solid = std::make_shared<solid>();
-		level_solid->add_shape(std::make_shared<hop::shape<F>>(l));
+		level_solid->add_shape(std::make_shared<hop::shape<F>>(hop::make_traceable(l)));
 		level_solid->set_infinite_mass();
 		level_solid->set_coefficient_of_gravity(F {});
 		sim->add_solid(level_solid);
