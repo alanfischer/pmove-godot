@@ -46,26 +46,77 @@ template <int32_t UnitsPerMetre> V to_metres(const F u[3]) {
 }
 template <int32_t UnitsPerMetre> F to_units(F m) { return F::from_raw(m.raw * UnitsPerMetre); }
 
-// World: a hop::lite::world made with HasTraceable, whose traceable is the level. Level: what
-// answers liquid_at (often the traceable itself). UnitsPerMetre: map units to the metre, 40 by
-// default (PmoveConfig's).
-template <typename World, typename Level, int32_t UnitsPerMetre = 40> struct world {
-	World * lite = nullptr;
-	const Level * level = nullptr;
-	uint8_t self = World::none; // the player's body, left out of its own traces
+// Hull 1's half extents, 16 x 16 x 36 units, in metres: the player's box.
+template <int32_t UnitsPerMetre> V hull_half() {
+	return V(to_metres<UnitsPerMetre>(F::from_int(16)), to_metres<UnitsPerMetre>(F::from_int(16)),
+	    to_metres<UnitsPerMetre>(F::from_int(pmove::feet_below_origin)));
+}
+
+// What a world met, as pmove's trace from a to b (d = b - a): shared by this world and
+// pmove_hop.h's, so the two answer alike. what: nothing, the level, or a body. A body's hit
+// is backed off to DIST_EPSILON clear of it, along the normal: GoldSrc's rule for a plane.
+enum class met { nothing, level, body };
+struct counters {
 	int traces = 0;
 	int body_hits = 0; // traces stopped by a body
 	int sunk = 0; // traces that started sunk into the level
+};
+inline pmove::trace_result result(
+    counters & k, met what, F time, F depth, const V & normal, const F a[3], const F b[3], const F d[3]) {
+	++k.traces;
+	pmove::trace_result tr;
+	if (what == met::nothing) {
+		pmove::detail::copy(tr.endpos, b);
+		return tr;
+	}
+	const F n[3] = { normal.x, normal.y, normal.z };
+	F t = time;
+	if (what == met::level) {
+		k.sunk += t == F {} && depth > F {};
+	} else {
+		++k.body_hits;
+		const F eps = pmove::lit(0.03125); // DIST_EPSILON
+		const F closing = -pmove::detail::dot(d, n);
+		if (closing > F {})
+			t = t * closing > eps ? t - eps / closing : F {};
+	}
+	tr.hit = true;
+	tr.fraction = t;
+	for (int i = 0; i < 3; ++i) {
+		tr.endpos[i] = a[i] + d[i] * t;
+		tr.normal[i] = n[i];
+	}
+	return tr;
+}
+
+// World: a hop::lite::world made with HasTraceable, whose traceable is the level. Level: what
+// answers liquid_at (often the traceable itself). UnitsPerMetre: map units to the metre, 40 by
+// default (PmoveConfig's).
+//
+// pmove_hop.h's world has the same members, so a game swaps one for the other by its type:
+//
+//   world w; w.attach(sim, level); w.add(player);       // once
+//   pmove::tick(player, command, w, config); w.place(player);   // each tick
+template <typename World, typename Level, int32_t UnitsPerMetre = 40> struct world : counters {
+	using simulator = World;
+	World * lite = nullptr;
+	const Level * level = nullptr;
+	uint8_t self = World::none; // the player's body, left out of its own traces
+
+	// Over lite, the level its traceable. Level must be a hop::lite::traceable<F>; when it
+	// isn't, set lite's traceable and level yourself.
+	void attach(World * w, Level * l) {
+		lite = w;
+		level = l;
+		lite->set_traceable(l);
+	}
 
 	// Hull 1's box, 32 x 32 x 72 units, in metres.
-	static hop::lite::collider<F> collider() {
-		return hop::lite::collider<F>::box(
-		    V(metres(F::from_int(16)), metres(F::from_int(16)), metres(F::from_int(pmove::feet_below_origin))));
-	}
+	static hop::rounded_box<F> shape() { return hop::rounded_box<F>::box(hull_half<UnitsPerMetre>()); }
 
 	// The player's body, where p is: static, as pmove moves it. Sets self.
 	uint8_t add(const pmove::player & p) {
-		self = lite->add_body(collider(), to_metres<UnitsPerMetre>(p.origin), F {}, hop::lite::body_static);
+		self = lite->add_body(shape(), to_metres<UnitsPerMetre>(p.origin), F {}, hop::lite::body_static);
 		return self;
 	}
 
@@ -78,18 +129,16 @@ template <typename World, typename Level, int32_t UnitsPerMetre = 40> struct wor
 	pmove::trace_result trace(const F a[3], const F b[3]) {
 		const F d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
 		hop::lite::trace_hit<F> hit;
-		return result(lite->trace_solid(hit, collider(), segment(a, d), self), hit, a, b, d);
+		return finish(lite->trace_solid(hit, shape(), segment(a, d), self), hit, a, b, d);
 	}
 	pmove::trace_result probe(const F a[3], const F b[3]) {
 		const F d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
 		hop::lite::trace_hit<F> hit;
-		return result(lite->trace_segment(hit, segment(a, d), self), hit, a, b, d);
+		return finish(lite->trace_segment(hit, segment(a, d), self), hit, a, b, d);
 	}
 	bool liquid_at(const F p[3]) const { return level->liquid_at(p); }
 
 private:
-	static F metres(F u) { return to_metres<UnitsPerMetre>(u); }
-
 	static hop::segment<F> segment(const F a[3], const F d[3]) {
 		hop::segment<F> seg;
 		seg.origin = to_metres<UnitsPerMetre>(a);
@@ -97,34 +146,10 @@ private:
 		return seg;
 	}
 
-	// What lite met (`what`, and the hit), as pmove's trace from a to b (d = b - a).
-	pmove::trace_result result(
+	pmove::trace_result finish(
 	    uint8_t what, const hop::lite::trace_hit<F> & hit, const F a[3], const F b[3], const F d[3]) {
-		++traces;
-		pmove::trace_result tr;
-		if (what == World::none) {
-			pmove::detail::copy(tr.endpos, b);
-			return tr;
-		}
-		const F n[3] = { hit.normal.x, hit.normal.y, hit.normal.z };
-		F t = hit.time;
-		if (what == World::traceable_hit) {
-			sunk += t == F {} && hit.depth > F {};
-		} else {
-			++body_hits;
-			// Back off to DIST_EPSILON clear of it, along the normal: GoldSrc's rule for a plane.
-			const F eps = pmove::lit(0.03125); // DIST_EPSILON
-			const F closing = -pmove::detail::dot(d, n);
-			if (closing > F {})
-				t = t * closing > eps ? t - eps / closing : F {};
-		}
-		tr.hit = true;
-		tr.fraction = t;
-		for (int i = 0; i < 3; ++i) {
-			tr.endpos[i] = a[i] + d[i] * t;
-			tr.normal[i] = n[i];
-		}
-		return tr;
+		const met m = what == World::none ? met::nothing : what == World::traceable_hit ? met::level : met::body;
+		return result(*this, m, hit.time, hit.depth, hit.normal, a, b, d);
 	}
 };
 
