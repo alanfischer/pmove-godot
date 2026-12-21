@@ -80,7 +80,7 @@ struct counters {
 template <typename World, typename Level, int32_t UnitsPerMetre = 40> struct world : counters {
 	using simulator = World;
 	World * sim = nullptr;
-	const Level * level = nullptr;
+	Level * level = nullptr;
 	typename World::solid_ptr self; // the player's body, left out of its own traces
 
 	// Over sim, the level its traceable.
@@ -111,6 +111,14 @@ template <typename World, typename Level, int32_t UnitsPerMetre = 40> struct wor
 		const F d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
 		hop::simple_trace_hit<F> hit;
 		return finish(sim->trace_segment(hit, segment(a, d), self), hit, a, b, d);
+	}
+	// A point from a to b through the level alone, every body left out (a ray at the world's
+	// geometry only).
+	pmove::trace_result probe_level(const F a[3], const F b[3]) {
+		const F d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+		hop::simple_trace_hit<F> hit;
+		level->trace_segment(hit, segment(a, d));
+		return finish(hit.hit ? sim->traceable_solid() : typename World::solid_ptr {}, hit, a, b, d);
 	}
 	bool liquid_at(const F p[3]) const { return level->liquid_at(p); }
 
