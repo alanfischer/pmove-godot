@@ -6,8 +6,8 @@
 // box, so the feet are 36 below it and the eye 28 above. Swimming and the climb out of water are
 // ladder_water.gd's. Leaves out ducking, ladders, movers and base velocity.
 //
-// The move knows nothing of what it walks on: it asks a world (see `tick`). pmove_lite.h's is a
-// hop::lite world, whose traceable is the level.
+// The move knows nothing of what it walks on: it asks a world (see `tick`). pmove_world.h's is a
+// hop simulator (hop::lite's or the full one), whose traceable is the level.
 //
 // Integer arithmetic throughout, so the GBA and the PC take the same steps bit for bit. Needs
 // hop's fixed16 (github.com/alanfischer/hop), header-only.
@@ -90,7 +90,7 @@ struct trace_result {
 // A trace that starts touching something and moves along it or away is not stopped by it, and
 // one that starts sunk into something and moves further in stops at once, its normal the way out:
 // hop::lite's rules. So the player is never stuck, where GoldSrc's allsolid stopped it dead.
-// pmove_lite.h's world is one: the level and its bodies, in a hop::lite world.
+// pmove_world.h's world is one: the level and its bodies, in either of hop's simulators.
 
 namespace detail {
 

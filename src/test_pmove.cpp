@@ -1,10 +1,12 @@
-// pmove.h on a little level, over pmove_lite.h's world and pmove_hop.h's alike: a floor, a step a
-// player can climb, a wall it can't, a crate (a body) in its way, and water. Run by
-// src/run_tests.sh, and by CI.
+// pmove.h on a little level, through pmove_world.h's world over hop::lite and hop::simulator
+// alike: a floor, a step a player can climb, a wall it can't, a crate (a body) in its way, and
+// water. Run by src/run_tests.sh, and by CI.
 #include <stdio.h>
 
-#include "pmove_hop.h"
-#include "pmove_lite.h"
+#include <hop/hop.h>
+#include <hop/lite.h>
+
+#include "pmove_world.h"
 
 namespace {
 
@@ -14,7 +16,7 @@ using lite_t = hop::lite::world<F, 4, 1, true>;
 
 constexpr int32_t upm = 40; // map units to the metre
 F u(double units) { return pmove::lit(units); }
-F m(double units) { return pmove_lite::to_metres<upm>(pmove::lit(units)); }
+F m(double units) { return pmove_world::to_metres<upm>(pmove::lit(units)); }
 double units(F x) { return x.raw / 65536.0; }
 
 // Boxes, in metres. A box is swept against them as its centre against each grown by its half
@@ -120,34 +122,21 @@ void check(bool ok, const char * what) {
 	failures += !ok;
 }
 
-// What differs between the two worlds: the simulator, and how a crate goes in it.
-struct over_lite {
-	static constexpr const char * name = "lite";
-	using world = pmove_lite::world<lite_t, level, upm>;
-	lite_t sim;
-	uint8_t crate = lite_t::none;
+// What differs between the two worlds: only the simulator. The crate is a body either way.
+template <typename Sim> struct over {
+	using world = pmove_world::world<Sim, level, upm>;
+	Sim sim;
+	typename Sim::solid_ptr crate;
 	void add_crate(F half, const V & at) {
 		crate = sim.add_body(hop::rounded_box<F>::box(V(half, half, half)), at, F::from_int(20));
 	}
-	V crate_at() { return sim.get_position(crate); }
-};
-struct over_hop {
-	static constexpr const char * name = "hop";
-	using world = pmove_hop::world<level, upm>;
-	hop::simulator<F> sim;
-	std::shared_ptr<hop::solid<F>> crate;
-	over_hop() { sim.set_gravity(V(F {}, F {}, -F::from_int(10))); }
-	void add_crate(F half, const V & at) {
-		hop::aa_box<F> b;
-		b.mins = V(-half, -half, -half);
-		b.maxs = V(half, half, half);
-		crate = std::make_shared<hop::solid<F>>();
-		crate->add_shape(std::make_shared<hop::shape<F>>(b));
-		crate->set_mass(F::from_int(20));
-		crate->set_position(at);
-		sim.add_solid(crate);
-	}
 	V crate_at() { return crate->get_position(); }
+};
+struct over_lite : over<lite_t> {
+	static constexpr const char * name = "lite";
+};
+struct over_hop : over<hop::simulator<F>> {
+	static constexpr const char * name = "hop";
 };
 
 template <typename Over> struct scene : Over {
@@ -222,7 +211,7 @@ template <typename Over> void run_all() {
 		s.run(30, 1, 0);
 		const V at = s.crate_at();
 		check(s.w.body_hits > 0, "the crate stops the player's traces");
-		check(units(s.p.origin[0]) < units(pmove_lite::to_units<upm>(at.x)) - 31.9, "and the player stays clear of it");
+		check(units(s.p.origin[0]) < units(pmove_world::to_units<upm>(at.x)) - 31.9, "and the player stays clear of it");
 	}
 	{
 		scene<Over> s;
