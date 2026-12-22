@@ -1,5 +1,5 @@
-// pmove's world (pmove.h) over either of hop's simulators, written once: hop::lite::world (made
-// with HasTraceable) or the full hop::simulator. Every trace the move makes goes through the
+// pmove's world (pmove.h) over either of hop's simulators, written once: hop::lite::simulator
+// (made with HasTraceable) or the full hop::simulator. Every trace the move makes goes through the
 // simulator, so the player meets its bodies (creatures, crates) as well as the level, its
 // traceable. And the player is a body in it, so the bodies meet the player. pmove itself knows
 // nothing of the level: only the traceable does.
@@ -74,17 +74,17 @@ struct counters {
 	int sunk = 0; // traces that started sunk into the level
 };
 
-// World: a hop::lite::world made with HasTraceable, or a hop::simulator<F>. Level: the level,
-// the simulator's traceable. UnitsPerMetre: map units to the metre, 40 by default
+// Simulator: a hop::lite::simulator made with HasTraceable, or a hop::simulator<F>. Level: the
+// level, the simulator's traceable. UnitsPerMetre: map units to the metre, 40 by default
 // (PmoveConfig's).
-template <typename World, typename Level, int32_t UnitsPerMetre = 40> struct world : counters {
-	using simulator = World;
-	World * sim = nullptr;
+template <typename Simulator, typename Level, int32_t UnitsPerMetre = 40> struct world : counters {
+	using simulator = Simulator;
+	Simulator * sim = nullptr;
 	Level * level = nullptr;
-	typename World::solid_ptr self; // the player's body, left out of its own traces
+	typename Simulator::solid_ptr self; // the player's body, left out of its own traces
 
 	// Over sim, the level its traceable.
-	void attach(World * s, Level * l) {
+	void attach(Simulator * s, Level * l) {
 		sim = s;
 		level = l;
 		sim->set_traceable(l);
@@ -118,7 +118,7 @@ template <typename World, typename Level, int32_t UnitsPerMetre = 40> struct wor
 		const F d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
 		hop::simple_trace_hit<F> hit;
 		level->trace_segment(hit, segment(a, d));
-		return finish(hit.hit ? sim->traceable_solid() : typename World::solid_ptr {}, hit, a, b, d);
+		return finish(hit.hit ? sim->traceable_solid() : typename Simulator::solid_ptr {}, hit, a, b, d);
 	}
 	bool liquid_at(const F p[3]) const { return level->liquid_at(p); }
 
@@ -132,7 +132,7 @@ private:
 
 	// What the trace from a to b (d = b - a) met: nothing, the level, or a body. A body's hit
 	// is backed off to DIST_EPSILON clear of it, along the normal: GoldSrc's rule for a plane.
-	pmove::trace_result finish(const typename World::solid_ptr & what, const hop::simple_trace_hit<F> & hit,
+	pmove::trace_result finish(const typename Simulator::solid_ptr & what, const hop::simple_trace_hit<F> & hit,
 	    const F a[3], const F b[3], const F d[3]) {
 		++traces;
 		pmove::trace_result tr;
