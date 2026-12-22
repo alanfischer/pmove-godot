@@ -50,8 +50,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: alanfischer/hop
-          # hop::lite::simulator is on this branch until alanfischer/hop#171 merges; drop the ref then.
-          ref: claude/lite-simulator-rename
           path: hop
       - name: Run the tests
         run: HOP=hop ./src/run_tests.sh
