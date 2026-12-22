@@ -12,7 +12,7 @@ namespace {
 
 using F = hop::fixed16;
 using V = hop::vec3<F>;
-using lite_t = hop::lite::world<F, 4, 1, true>;
+using lite_t = hop::lite::simulator<F, 4, 1, true>;
 
 constexpr int32_t upm = 40; // map units to the metre
 F u(double units) { return pmove::lit(units); }
