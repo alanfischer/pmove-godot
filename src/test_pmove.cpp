@@ -1,6 +1,8 @@
 // pmove.h on a little level, through pmove_world.h's world over hop::lite and hop::simulator
 // alike: a floor, a step a player can climb, a wall it can't, a crate (a body) in its way, and
-// water. Run by src/run_tests.sh, and by CI.
+// water. And its ladders: a climb up a wall, and tests/ladder_cases.csv, which
+// addons/pmove/ladder_water.gd must give the same for. Run by src/run_tests.sh, and by CI.
+#include <math.h>
 #include <stdio.h>
 
 #include <hop/hop.h>
@@ -225,11 +227,90 @@ template <typename Over> void run_all() {
 	}
 }
 
+// Up a ladder on a wall to climb over it, let go, jump off, and be blown off.
+template <typename Over> void climbs() {
+	pmove::command c; // toward +x, into a ladder whose face looks along -x
+	c.on_ladder = true;
+	c.ladder_normal[0] = -F::from_int(1);
+	c.wish[0] = c.climb[0] = F::from_int(1);
+	scene<Over> s;
+	s.lvl.add(64, -500, 0, 2000, 500, 200);
+	s.start(47, 0, 36);
+	auto tick = [&](int n) {
+		for (int t = 0; t < n; ++t) {
+			pmove::tick(s.p, c, s.w, s.k);
+			s.w.place(s.p);
+		}
+	};
+	tick(10);
+	check(fabs(units(s.p.origin[2]) - 136) < 0.1 && !s.p.on_ground, "climbs at ladder_speed");
+	c.wish[0] = c.climb[0] = F {};
+	tick(10);
+	check(fabs(units(s.p.origin[2]) - 136) < 0.1, "holds there with no input");
+	pmove::player held = s.p;
+	c.jump = true;
+	tick(1);
+	check(units(s.p.origin[0]) < units(held.origin[0]) - 13, "jump pushes off it");
+	c.jump = false;
+	s.p = held;
+	s.p.velocity[0] = u(-420);
+	s.k.ladder_knockoff_speed = u(400);
+	tick(1);
+	check(units(s.p.origin[0]) < units(held.origin[0]) - 20, "past knockoff speed it lets go");
+	s.p = held;
+	s.p.velocity[0] = F {};
+	c.wish[0] = c.climb[0] = -F::from_int(1);
+	tick(20);
+	check(s.p.on_ground && units(s.p.origin[2]) < 36.1, "backs down it to the floor");
+	check(units(s.p.origin[0]) < units(held.origin[0]) - 30, "and walks away");
+}
+
+void shared_cases(const char * path) {
+	FILE * f = fopen(path, "r");
+	check(f != nullptr, "tests/ladder_cases.csv is there");
+	if (!f)
+		return;
+	char line[256];
+	int cases = 0, wrong = 0;
+	while (fgets(line, sizeof line, f)) {
+		double n[3], yaw, pitch, mx, my, v[3];
+		int on_floor, jump;
+		if (sscanf(line, "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%d,%d,%lf,%lf,%lf", n, n + 1, n + 2, &yaw, &pitch, &mx, &my, &on_floor, &jump, v,
+		        v + 1, v + 2) != 12)
+			continue;
+		yaw *= M_PI / 180, pitch *= M_PI / 180;
+		// The table has y up; here z is: x, y, z are its x, -z, y.
+		auto turned = [](double x, double y, double z, F out[3]) { out[0] = u(x), out[1] = u(-z), out[2] = u(y); };
+		pmove::command c;
+		turned(n[0], n[1], n[2], c.ladder_normal);
+		turned(-sin(yaw) * cos(pitch) * -my + cos(yaw) * mx, sin(pitch) * -my, -cos(yaw) * cos(pitch) * -my - sin(yaw) * mx, c.climb);
+		F got[3], want[3];
+		turned(v[0] * upm, v[1] * upm, v[2] * upm, want);
+		if (jump)
+			pmove::detail::ladder_dismount(c, on_floor, pmove::config {}, got);
+		else
+			pmove::detail::ladder_velocity(c, on_floor, pmove::config {}, got);
+		bool ok = true;
+		for (int i = 0; i < 3; ++i)
+			ok = ok && fabs(units(got[i]) - units(want[i])) < 0.05; // units a second
+		if (!ok && ++wrong <= 5)
+			printf("  got %.3f %.3f %.3f, want %.3f %.3f %.3f: %s", units(got[0]), units(got[1]), units(got[2]), units(want[0]), units(want[1]),
+			    units(want[2]), line);
+		cases++;
+	}
+	fclose(f);
+	check(cases > 200 && !wrong, "climbs as ladder_water.gd does, case by case");
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char ** argv) {
 	run_all<over_lite>();
 	run_all<over_hop>();
+	printf("ladders:\n");
+	climbs<over_lite>();
+	climbs<over_hop>();
+	shared_cases(argc > 1 ? argv[1] : "tests/ladder_cases.csv");
 	check(walk_hash<over_lite>() == walk_hash<over_hop>(), "the same walk over the level alone, either way");
 	printf("%s\n", failures ? "FAILED" : "all passed");
 	return failures != 0;

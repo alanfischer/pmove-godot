@@ -132,6 +132,31 @@ func test_a_skipped_jump_neither_jumps_nor_latches() -> void:
 	assert_false(state.jump_held, "and still holding on the next tick is a fresh press")
 
 
+## src/pmove.h climbs by a second copy of these moves: both must give what ladder_cases.csv says
+## (src/test_pmove.cpp reads it too).
+func test_the_cases_the_cpp_shares() -> void:
+	var f := FileAccess.open("res://tests/ladder_cases.csv", FileAccess.READ)
+	var cases := 0
+	while not f.eof_reached():
+		var line := f.get_line()
+		if line.is_empty() or line.begins_with("#"):
+			continue
+		var c := line.split_floats(",")
+		assert_lt((_ladder_case(c) - Vector3(c[9], c[10], c[11])).length(), 0.0005, line)
+		cases += 1
+	assert_gt(cases, 200, "the table is there")
+
+
+func _ladder_case(c: PackedFloat64Array) -> Vector3:
+	var cmd := _cmd(Vector2(c[5], c[6]), c[8] != 0.0, deg_to_rad(c[4]))
+	cmd.yaw = deg_to_rad(c[3])
+	var state := Movement.MovementState.new()
+	state.on_floor = c[7] != 0.0
+	var mods := Movement.MovementModifiers.new()
+	LadderWater.Driver.new().apply(mods, _cfg, state, cmd, true, Vector3(c[0], c[1], c[2]), false, null)
+	return mods.override_velocity
+
+
 class FloorBody:
 	var global_position := Vector3.ZERO
 	var velocity := Vector3.ZERO
