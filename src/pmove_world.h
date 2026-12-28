@@ -64,8 +64,10 @@ template <int32_t UnitsPerMetre> F to_units(F m) { return F::from_raw(m.raw * Un
 
 // Hull 1's half extents, 16 x 16 x 36 units, in metres: the player's box.
 template <int32_t UnitsPerMetre> V hull_half() {
-	return V(to_metres<UnitsPerMetre>(F::from_int(16)), to_metres<UnitsPerMetre>(F::from_int(16)),
-	    to_metres<UnitsPerMetre>(F::from_int(pmove::feet_below_origin)));
+	V half(to_metres<UnitsPerMetre>(F::from_int(16)), to_metres<UnitsPerMetre>(F::from_int(16)),
+	    to_metres<UnitsPerMetre>(F::from_int(16)));
+	half[pmove::up_axis] = to_metres<UnitsPerMetre>(F::from_int(pmove::feet_below_origin));
+	return half;
 }
 
 struct counters {
