@@ -2,7 +2,8 @@
 // air) as addons/pmove/movement.gd has it, for machines without floats: the GBA, where Wanderyn
 // and Wizard Wars run it. One tick at a time, bit for bit the same on every machine.
 //
-// Positions are GoldSrc's: map units, z up, the origin at the centre of hull 1's 32 x 32 x 72
+// Positions are GoldSrc's: map units, z up (or y, Godot's axes, where PMOVE_UP says 1; the same in
+// every file of a program), the origin at the centre of hull 1's 32 x 32 x 72
 // box, so the feet are 36 below it and the eye 28 above. Swimming and the climb out of water are
 // ladder_water.gd's. Leaves out ducking, ladders, movers and base velocity.
 //
@@ -16,9 +17,17 @@
 
 #include <hop/fixed16.h>
 
+#ifndef PMOVE_UP
+#define PMOVE_UP 2
+#endif
+
 namespace pmove {
 
 using F = hop::fixed16;
+
+inline constexpr int up_axis = PMOVE_UP;
+inline constexpr int across_axis = 3 - up_axis; // the level axis that isn't x
+static_assert(up_axis == 1 || up_axis == 2, "up is y or z");
 
 // A constant written as a number, to the nearest raw.
 inline constexpr F lit(double x) {
@@ -67,7 +76,7 @@ struct player {
 
 // One tick's input. wish is the horizontal direction to move in, unit length or zero.
 struct command {
-	F wish[2] = {};
+	F wish[2] = {}; // across the ground: x, then across_axis's
 	bool jump = false;
 	bool sprint = false;
 };
@@ -141,13 +150,15 @@ inline void clip_velocity(const F in[3], const F normal[3], F out[3]) {
 // PM_CatagorizePosition: on the ground if a 2-unit drop lands on a walkable plane, and then
 // down on it.
 template <typename W> inline void categorize(player & p, W & w) {
-	if (p.velocity[2] > lit(180)) {
+	if (p.velocity[up_axis] > lit(180)) {
 		p.on_ground = false;
 		return;
 	}
-	F below[3] = { p.origin[0], p.origin[1], p.origin[2] - lit(2) };
+	F below[3];
+	copy(below, p.origin);
+	below[up_axis] = below[up_axis] - lit(2);
 	const trace_result tr = w.trace(p.origin, below);
-	p.on_ground = tr.normal[2] >= lit(0.7);
+	p.on_ground = tr.normal[up_axis] >= lit(0.7);
 	if (p.on_ground)
 		copy(p.origin, tr.endpos);
 }
@@ -170,7 +181,7 @@ inline void friction(player & p, const config & k) {
 inline void accelerate(player & p, const command & c, F wish_speed, F cap, F accel, const config & k) {
 	if (wish_speed == F {})
 		return;
-	const F current = p.velocity[0] * c.wish[0] + p.velocity[1] * c.wish[1];
+	const F current = p.velocity[0] * c.wish[0] + p.velocity[across_axis] * c.wish[1];
 	const F add = (wish_speed < cap ? wish_speed : cap) - current;
 	if (add <= F {})
 		return;
@@ -178,7 +189,7 @@ inline void accelerate(player & p, const command & c, F wish_speed, F cap, F acc
 	if (speed > add)
 		speed = add;
 	p.velocity[0] += speed * c.wish[0];
-	p.velocity[1] += speed * c.wish[1];
+	p.velocity[across_axis] += speed * c.wish[1];
 }
 
 // PM_FlyMove: move along velocity for dt, sliding along up to four surfaces.
@@ -244,8 +255,11 @@ template <typename W> inline void fly_move(player & p, W & w, const config & k) 
 // PM_WalkMove: straight there if nothing is in the way; else slide, and also try the same
 // slide from a step up, and keep whichever went further.
 template <typename W> inline void walk_move(player & p, W & w, const config & k) {
-	p.velocity[2] = F {};
-	F dest[3] = { p.origin[0] + p.velocity[0] * k.dt, p.origin[1] + p.velocity[1] * k.dt, p.origin[2] };
+	p.velocity[up_axis] = F {};
+	F dest[3];
+	copy(dest, p.origin);
+	dest[0] = dest[0] + p.velocity[0] * k.dt;
+	dest[across_axis] = dest[across_axis] + p.velocity[across_axis] * k.dt;
 	trace_result tr = w.trace(p.origin, dest);
 	if (!tr.hit) {
 		copy(p.origin, tr.endpos);
@@ -263,39 +277,41 @@ template <typename W> inline void walk_move(player & p, W & w, const config & k)
 	copy(p.origin, start); // the slide from a step up, then back down onto the floor
 	copy(p.velocity, start_velocity);
 	copy(dest, p.origin);
-	dest[2] = dest[2] + k.step;
+	dest[up_axis] = dest[up_axis] + k.step;
 	tr = w.trace(p.origin, dest);
 	copy(p.origin, tr.endpos);
 	fly_move(p, w, k);
 	copy(dest, p.origin);
-	dest[2] = dest[2] - k.step;
+	dest[up_axis] = dest[up_axis] - k.step;
 	tr = w.trace(p.origin, dest);
 	// Landing on nothing, or on a slope too steep to stand on, isn't a step. (A miss leaves
 	// the normal zero.)
-	bool use_down = tr.normal[2] < lit(0.7);
+	bool use_down = tr.normal[up_axis] < lit(0.7);
 	if (!use_down) {
 		copy(p.origin, tr.endpos);
-		const F dx = down[0] - start[0], dy = down[1] - start[1];
-		const F ux = p.origin[0] - start[0], uy = p.origin[1] - start[1];
+		const F dx = down[0] - start[0], dy = down[across_axis] - start[across_axis];
+		const F ux = p.origin[0] - start[0], uy = p.origin[across_axis] - start[across_axis];
 		use_down = dx * dx + dy * dy > ux * ux + uy * uy;
 	}
 	if (use_down) {
 		copy(p.origin, down);
 		copy(p.velocity, down_velocity);
 	} else {
-		p.velocity[2] = down_velocity[2];
+		p.velocity[up_axis] = down_velocity[up_axis];
 	}
 }
 
 // movement.gd's step_down: GoldSrc lets a player walking down stairs or a ramp fall off each
 // step; pmove keeps them on the ground if it is within a step below.
 template <typename W> inline bool step_down(player & p, W & w, const config & k) {
-	F below[3] = { p.origin[0], p.origin[1], p.origin[2] - k.step - lit(1.0 / 64) };
+	F below[3];
+	copy(below, p.origin);
+	below[up_axis] = below[up_axis] - k.step - lit(1.0 / 64);
 	const trace_result tr = w.trace(p.origin, below);
-	if (tr.normal[2] < lit(0.7))
+	if (tr.normal[up_axis] < lit(0.7))
 		return false;
 	copy(p.origin, tr.endpos);
-	p.velocity[2] = F {};
+	p.velocity[up_axis] = F {};
 	return true;
 }
 
@@ -307,7 +323,10 @@ inline void swim(player & p, const command & c, const config & k) {
 		drag = F {};
 	for (F & v : p.velocity)
 		v = v * drag;
-	const F wish[3] = { c.wish[0] * k.water_speed, c.wish[1] * k.water_speed, c.jump ? k.water_speed : F {} };
+	F wish[3];
+	wish[0] = c.wish[0] * k.water_speed;
+	wish[across_axis] = c.wish[1] * k.water_speed;
+	wish[up_axis] = c.jump ? k.water_speed : F {};
 	const F wish_speed = length(wish);
 	if (wish_speed == F {})
 		return;
@@ -324,19 +343,23 @@ inline void swim(player & p, const command & c, const config & k) {
 
 // ladder_water.gd's water_jump: swimming into a bank whose lip is below head height, launch over it.
 template <typename W> inline bool water_jump(player & p, const command & c, W & w, const config & k) {
-	if ((c.wish[0] == F {} && c.wish[1] == F {}) || p.velocity[2] < k.waterjump_sink_cutoff)
+	if ((c.wish[0] == F {} && c.wish[1] == F {}) || p.velocity[up_axis] < k.waterjump_sink_cutoff)
 		return false;
-	const F feet = p.origin[2] - F::from_int(feet_below_origin);
-	F a[3] = { p.origin[0], p.origin[1], feet + k.waterjump_low };
-	F b[3] = { a[0] + c.wish[0] * k.waterjump_reach, a[1] + c.wish[1] * k.waterjump_reach, a[2] };
+	const F feet = p.origin[up_axis] - F::from_int(feet_below_origin);
+	F a[3], b[3];
+	copy(a, p.origin);
+	a[up_axis] = feet + k.waterjump_low;
+	copy(b, a);
+	b[0] = b[0] + c.wish[0] * k.waterjump_reach;
+	b[across_axis] = b[across_axis] + c.wish[1] * k.waterjump_reach;
 	if (!w.probe(a, b).hit)
 		return false;
-	a[2] = b[2] = feet + k.waterjump_high;
+	a[up_axis] = b[up_axis] = feet + k.waterjump_high;
 	if (w.probe(a, b).hit)
 		return false;
 	p.velocity[0] = c.wish[0] * k.waterjump_forward;
-	p.velocity[1] = c.wish[1] * k.waterjump_forward;
-	p.velocity[2] = k.waterjump_up;
+	p.velocity[across_axis] = c.wish[1] * k.waterjump_forward;
+	p.velocity[up_axis] = k.waterjump_up;
 	return true;
 }
 
@@ -367,17 +390,17 @@ template <typename W> inline void tick(player & p, const command & c, W & w, con
 	bool walking = false;
 	if (p.on_ground) {
 		if (c.jump && !p.jump_held && !climbing_out) {
-			p.velocity[2] = k.jump_speed;
+			p.velocity[up_axis] = k.jump_speed;
 			p.on_ground = false;
 			accelerate(p, c, wish_speed, k.air_speed_cap, k.air_accelerate, k);
 		} else {
-			p.velocity[2] = F {};
+			p.velocity[up_axis] = F {};
 			friction(p, k);
 			accelerate(p, c, wish_speed, wish_speed, k.accelerate, k);
 			walking = true;
 		}
 	} else {
-		p.velocity[2] = p.velocity[2] - k.gravity * k.dt;
+		p.velocity[up_axis] = p.velocity[up_axis] - k.gravity * k.dt;
 		accelerate(p, c, wish_speed, k.air_speed_cap, k.air_accelerate, k);
 	}
 	for (F & v : p.velocity) {
@@ -394,7 +417,7 @@ template <typename W> inline void tick(player & p, const command & c, W & w, con
 	if (walking && !p.on_ground)
 		p.on_ground = step_down(p, w, k);
 	if (p.on_ground)
-		p.velocity[2] = F {};
+		p.velocity[up_axis] = F {};
 	if (!climbing_out)
 		p.jump_held = c.jump;
 }
