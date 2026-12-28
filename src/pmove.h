@@ -4,8 +4,8 @@
 //
 // Positions are GoldSrc's: map units, z up (or y, Godot's axes, where PMOVE_UP says 1; the same in
 // every file of a program), the origin at the centre of hull 1's 32 x 32 x 72
-// box, so the feet are 36 below it and the eye 28 above. Swimming and the climb out of water are
-// ladder_water.gd's. Leaves out ducking, ladders, movers and base velocity.
+// box, so the feet are 36 below it and the eye 28 above. Ladders, swimming and the climb out of water
+// are ladder_water.gd's. Leaves out ducking, movers and base velocity.
 //
 // The move knows nothing of what it walks on: it asks a world (see `tick`). pmove_world.h's is a
 // hop simulator (hop::lite's or the full one), whose traceable is the level.
@@ -60,6 +60,10 @@ struct config {
 	F waterjump_low = lit(36); // above the feet: a bank must block here...
 	F waterjump_high = lit(72); // ...and not here, or it is a wall
 	int waterjump_ticks = 12; // 0.6 s
+	// Ladders, ladder_water.gd's.
+	F ladder_speed = lit(200);
+	F ladder_jump = lit(270); // jumping off, away from it
+	F ladder_knockoff_speed = F::from_raw(INT32_MAX); // past this it lets go, for a blast; GoldSrc has none
 };
 
 inline constexpr int eye_above_origin = 28; // GoldSrc's view offset: the eye 64 above the floor
@@ -79,6 +83,12 @@ struct command {
 	F wish[2] = {}; // across the ground: x, then across_axis's
 	bool jump = false;
 	bool sprint = false;
+	// What counts as a ladder is the game's to say, each tick, as with ladder_water.gd's Driver: whether
+	// the player is on one, and the way its face looks (zero: it has none, and the player goes where
+	// climb points). climb is wish as the eye looks, so with its pitch, unit length or zero.
+	bool on_ladder = false;
+	F ladder_normal[3] = {};
+	F climb[3] = {};
 };
 
 // What a trace gives: where the move stopped, as a fraction of it and as a point, and if it was
@@ -315,6 +325,46 @@ template <typename W> inline bool step_down(player & p, W & w, const config & k)
 	return true;
 }
 
+inline void cross(const F a[3], const F b[3], F out[3]) {
+	out[0] = a[1] * b[2] - a[2] * b[1];
+	out[1] = a[2] * b[0] - a[0] * b[2];
+	out[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+// ladder_water.gd's ladder_velocity: what of the wish goes into the ladder's face climbs it, what
+// comes out of it descends, and the rest goes along it. No wish holds the player there.
+inline void ladder_velocity(const command & c, bool on_ground, const config & k, F out[3]) {
+	F wish[3];
+	for (int i = 0; i < 3; ++i)
+		wish[i] = c.climb[i] * k.ladder_speed;
+	copy(out, wish);
+	const F * n = c.ladder_normal;
+	F up[3] = {}, across[3];
+	up[up_axis] = F::from_int(1);
+	cross(up, n, across);
+	const F size = length(across);
+	if (size < lit(0.0316)) // no face, or one that looks straight up or down
+		return;
+	for (F & v : across)
+		v = v / size;
+	F climbing[3]; // up the face
+	cross(n, across, climbing);
+	const F away = dot(wish, n);
+	for (int i = 0; i < 3; ++i) {
+		out[i] = wish[i] - n[i] * away - climbing[i] * away;
+		if (on_ground && away > F {}) // at its foot, backing off walks away
+			out[i] += n[i] * k.ladder_speed;
+	}
+}
+
+// ladder_water.gd's ladder_dismount_velocity: off it, with a jump's rise from the floor.
+inline void ladder_dismount(const command & c, bool on_ground, const config & k, F out[3]) {
+	for (int i = 0; i < 3; ++i)
+		out[i] = c.ladder_normal[i] * k.ladder_jump;
+	if (on_ground)
+		out[up_axis] = k.jump_speed;
+}
+
 // ladder_water.gd's water_velocity: drag, then acceleration toward the wish at the swim speed, up
 // as well with jump held.
 inline void swim(player & p, const command & c, const config & k) {
@@ -369,10 +419,28 @@ template <typename W> inline bool water_jump(player & p, const command & c, W & 
 // move, and the step down after a walk).
 template <typename W> inline void tick(player & p, const command & c, W & w, const config & k) {
 	using namespace detail;
-	categorize(p, w);
+	// On a ladder the last tick's ground stands: a slow climb off the floor isn't pulled back to it.
+	const bool climbing = c.on_ladder && length(p.velocity) < k.ladder_knockoff_speed;
+	if (!climbing)
+		categorize(p, w);
 	p.in_water = w.liquid_at(p.origin);
 	if (p.waterjump_ticks > 0)
 		p.waterjump_ticks = p.on_ground ? 0 : p.waterjump_ticks - 1;
+	if (climbing) { // ladder_water.gd's velocity override, before water's: no gravity
+		F v[3];
+		if (c.jump)
+			ladder_dismount(c, p.on_ground, k, v);
+		else
+			ladder_velocity(c, p.on_ground, k, v);
+		copy(p.velocity, v);
+		fly_move(p, w, k);
+		if (p.velocity[up_axis] > F {})
+			p.on_ground = false;
+		else
+			categorize(p, w);
+		p.jump_held = p.jump_held && c.jump; // as a swim: it releases jump but never latches it
+		return;
+	}
 	if (p.in_water && p.waterjump_ticks == 0) { // ladder_water.gd's velocity override: no gravity
 		if (water_jump(p, c, w, k))
 			p.waterjump_ticks = k.waterjump_ticks;
