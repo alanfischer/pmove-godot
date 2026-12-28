@@ -302,6 +302,60 @@ void shared_cases(const char * path) {
 	check(cases > 200 && !wrong, "climbs as ladder_water.gd does, case by case");
 }
 
+// A world that is carry_cases.csv's room: the player's origin is kept in it.
+struct room {
+	F lo[3], hi[3];
+	pmove::trace_result trace(const F a[3], const F b[3]) {
+		pmove::trace_result tr;
+		double t = 1;
+		for (int i = 0; i < 3; ++i) {
+			const double d = units(b[i]) - units(a[i]);
+			if (d != 0)
+				t = fmin(t, fmax(0, (units(d > 0 ? hi[i] : lo[i]) - units(a[i])) / d));
+		}
+		tr.hit = t < 1;
+		for (int i = 0; i < 3; ++i)
+			tr.endpos[i] = u(units(a[i]) + (units(b[i]) - units(a[i])) * t);
+		return tr;
+	}
+};
+
+void carry_cases(const char * path) {
+	FILE * f = fopen(path, "r");
+	check(f != nullptr, "tests/carry_cases.csv is there");
+	if (!f)
+		return;
+	// The table has y up; here z is: x, y, z are its x, -z, y.
+	auto turned = [](const double * v, F out[3]) { out[0] = u(v[0] * upm), out[1] = u(-v[2] * upm), out[2] = u(v[1] * upm); };
+	const double lo[3] = { -1, 0, 1 }, hi[3] = { 1.5, 2, -2 }; // its z from 1 to -2 is y from there to here
+	room w;
+	turned(lo, w.lo);
+	turned(hi, w.hi);
+	char line[256];
+	int cases = 0, wrong = 0;
+	while (fgets(line, sizeof line, f)) {
+		double v[9];
+		if (sscanf(line, "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8) != 9)
+			continue;
+		pmove::player p;
+		p.velocity[0] = u(100);
+		F by[3], want[3];
+		turned(v, p.origin);
+		turned(v + 3, by);
+		turned(v + 6, want);
+		pmove::carry(p, by, w);
+		bool ok = p.velocity[0] == u(100);
+		for (int i = 0; i < 3; ++i)
+			ok = ok && fabs(units(p.origin[i]) - units(want[i])) < 0.02;
+		if (!ok && ++wrong <= 5)
+			printf("  got %.3f %.3f %.3f, want %.3f %.3f %.3f: %s", units(p.origin[0]), units(p.origin[1]), units(p.origin[2]), units(want[0]),
+			    units(want[1]), units(want[2]), line);
+		cases++;
+	}
+	fclose(f);
+	check(cases > 50 && !wrong, "is carried as movement.gd's slide_move has it, case by case");
+}
+
 } // namespace
 
 int main(int argc, char ** argv) {
@@ -311,6 +365,8 @@ int main(int argc, char ** argv) {
 	climbs<over_lite>();
 	climbs<over_hop>();
 	shared_cases(argc > 1 ? argv[1] : "tests/ladder_cases.csv");
+	printf("carried:\n");
+	carry_cases(argc > 2 ? argv[2] : "tests/carry_cases.csv");
 	check(walk_hash<over_lite>() == walk_hash<over_hop>(), "the same walk over the level alone, either way");
 	printf("%s\n", failures ? "FAILED" : "all passed");
 	return failures != 0;

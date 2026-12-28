@@ -63,6 +63,7 @@ func _make_state(on_floor := true) -> Movement.MovementState:
 
 
 func _run_tests() -> void:
+	_run_method("test_the_cases_the_cpp_shares")
 	_run_method("test_carry_moves_body_before_locomotion")
 	_run_method("test_carry_cleared_after_tick")
 	_run_method("test_zero_carry_no_collide_call")
@@ -117,3 +118,36 @@ func test_modifiers_carry_reaches_state() -> void:
 	mods.apply_to(state)
 	assert_vec3_almost_eq(state.carry_motion, Vector3(1, 2, 3), 0.0001,
 		"apply_to must copy carry_motion — replay depends on it")
+
+
+## A body whose origin is kept in carry_cases.csv's room.
+class RoomBody:
+	const LO := Vector3(-1.0, 0.0, -2.0)
+	const HI := Vector3(1.5, 2.0, 1.0)
+	var global_position := Vector3.ZERO
+
+	func move_and_collide(motion: Vector3, _test_only := false, _margin := 0.001):
+		var t := 1.0
+		for i in 3:
+			if motion[i] != 0.0:
+				t = minf(t, ((HI[i] if motion[i] > 0.0 else LO[i]) - global_position[i]) / motion[i])
+		global_position += motion * maxf(t, 0.0)
+		return null
+
+
+## src/pmove.h carries by a second copy of slide_move: both must give what carry_cases.csv says
+## (src/test_pmove.cpp reads it too).
+func test_the_cases_the_cpp_shares() -> void:
+	var f := FileAccess.open("res://tests/carry_cases.csv", FileAccess.READ)
+	var cases := 0
+	while not f.eof_reached():
+		var line := f.get_line()
+		if line.is_empty() or line.begins_with("#"):
+			continue
+		var c := line.split_floats(",")
+		var body := RoomBody.new()
+		body.global_position = Vector3(c[0], c[1], c[2])
+		_sim.slide_move(body, Vector3(c[3], c[4], c[5]))
+		assert_lt((body.global_position - Vector3(c[6], c[7], c[8])).length(), 0.0005, line)
+		cases += 1
+	assert_gt(cases, 50, "the table is there")

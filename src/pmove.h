@@ -5,7 +5,7 @@
 // Positions are GoldSrc's: map units, z up (or y, Godot's axes, where PMOVE_UP says 1; the same in
 // every file of a program), the origin at the centre of hull 1's 32 x 32 x 72
 // box, so the feet are 36 below it and the eye 28 above. Ladders, swimming and the climb out of water
-// are ladder_water.gd's. Leaves out ducking, movers and base velocity.
+// are ladder_water.gd's; `carry`, for who stands on a mover, is movement.gd's. Leaves out ducking and base velocity.
 //
 // The move knows nothing of what it walks on: it asks a world (see `tick`). pmove_world.h's is a
 // hop simulator (hop::lite's or the full one), whose traceable is the level.
@@ -414,6 +414,23 @@ template <typename W> inline bool water_jump(player & p, const command & c, W & 
 }
 
 } // namespace detail
+
+// movement.gd's slide_move: moves a player by what it stands on, or by what runs into it, as far as nothing is in the way. Up
+// or down first, then across, each its own, so that a wall it leans on doesn't keep it from being lifted. Its
+// velocity is its own and stays.
+template <typename W> inline void carry(player & p, const F by[3], W & w) {
+	for (const bool upright : { true, false }) {
+		F to[3];
+		bool any = false;
+		for (int i = 0; i < 3; ++i) {
+			const F d = (i == up_axis) == upright ? by[i] : F {};
+			to[i] = p.origin[i] + d;
+			any = any || d != F {};
+		}
+		if (any)
+			detail::copy(p.origin, w.trace(p.origin, to).endpos);
+	}
+}
 
 // One tick: PM_PlayerMove for a walking player, in movement.gd's order (gravity before the
 // move, and the step down after a walk).
